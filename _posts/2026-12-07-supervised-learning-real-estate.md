@@ -63,7 +63,17 @@ model.summary()        # read the p-values
 X = X.drop("vefa")     # drop the worst one, then repeat
 ```
 
-After removing `vefa` (off-plan sale) and then `mois_transaction` (month), we get roughly:
+After removing `vefa` (off-plan sale) and then `mois_transaction` (month), every p-value is below the threshold. This is the coefficient table from the final `summary()`, on 111,725 Paris sales:
+
+```text
+                        coef    std err          t      P>|t|      [0.025      0.975]
+-------------------------------------------------------------------------------------
+surface_habitable  1.119e+04     45.766    244.600      0.000    1.11e+04    1.13e+04
+n_pieces          -1.293e+04   1308.382     -9.881      0.000   -1.55e+04   -1.04e+04
+annee_transaction    -8.2345      0.873     -9.431      0.000      -9.946      -6.523
+```
+
+The R² is 0.819, but statsmodels flags it as "uncentered" because the model has no constant, so it reads higher than a usual R². Written as a formula:
 
 ```
 price ≈ 11,190 × surface − 12,930 × rooms − 8.23 × year
@@ -89,6 +99,8 @@ transactions_par_ville = (
     )
 )
 ```
+
+The table goes from 32,114 city-month rows and 7 columns to 26,501 rows and 11 columns. The missing rows are the first months of 2018: a 6-month rolling average has nothing to average yet, so those rows come out empty and get filtered.
 
 Without the sort before `over()`, the rolling averages mix months out of order. The `shift()` avoids a nastier trap: the current month's average price is computed with the very sale we are trying to predict. The model would cheat without anyone noticing. That is data leakage.
 
@@ -131,7 +143,30 @@ The course shows several variants. For me, this is the chapter that made the dif
 | `LeaveOneGroupOut` | to test whether a model generalises to a region it has never seen |
 | `TimeSeriesSplit` | time-ordered data: train on the past, test on the future |
 
-With XGBoost on Occitanie and a `TimeSeriesSplit` (data sorted by date), the result is harsh:
+With XGBoost on Occitanie and a `TimeSeriesSplit` (5 folds by default, data sorted by date):
+
+```python
+X = X.sort(["annee_transaction", "mois_transaction"])
+
+scores = perform_cross_validation(
+    X=X[feature_names],
+    y=y_classification,
+    model=XGBClassifier(random_state=42),
+    cross_val_type=TimeSeriesSplit(),
+    scoring_metrics=("precision", "recall", "roc_auc"),
+)
+```
+
+```text
+Average Train precision : 0.805   (std 0.026)
+Average Test precision  : 0.408   (std 0.021)
+Average Train recall    : 0.505   (std 0.114)
+Average Test recall     : 0.257   (std 0.058)
+Average Train roc_auc   : 0.830   (std 0.045)
+Average Test roc_auc    : 0.494   (std 0.008)
+```
+
+Put side by side, the result is harsh:
 
 | Metric | Train | Test |
 |---|---|---|
@@ -145,9 +180,24 @@ A test AUC of 0.49 is a coin flip. The model learns the past well but cannot pre
 
 ### A baseline first
 
-Before training anything, we set a reference point. The course suggests `DummyRegressor` and `DummyClassifier`, or a business rule. In the exercise, the "prediction" is simply the city's average price per square metre from the previous month.
+Before training anything, we set a reference point. The course suggests `DummyRegressor` and `DummyClassifier`, or a business rule. In the exercise, the "prediction" is simply the city's average price per square metre from the previous month:
 
-Result on price: RMSE around €371,000, MAE around €242,000, and a strongly negative R². That makes sense, since it compares a price per square metre with a total price. The conclusion still holds: an average alone is not enough, and there is room for a real model. If XGBoost does not clearly beat a linear model, keep the linear one, which is easier to explain.
+```python
+y_pred = transactions["prix_m2_moyen_mois_precedent"]
+y_true = transactions["prix"]
+
+print("RMSE : ", np.sqrt(mean_squared_error(y_pred, y_true)))
+print("MAE : ", mean_absolute_error(y_pred, y_true))
+print("R2 : ", r2_score(y_pred, y_true))
+```
+
+```text
+RMSE :  371474.18203455745
+MAE :  242045.18741309742
+R2 :  -13640.792490333895
+```
+
+An R² of minus 13,640 looks absurd, and it partly is: the rule compares a price per square metre with a total price. No train/test split is needed here, since a fixed rule cannot overfit. The conclusion still holds: an average alone is not enough, and there is room for a real model. If XGBoost does not clearly beat a linear model, keep the linear one, which is easier to explain.
 
 ### Evaluating a regression in depth
 
@@ -161,13 +211,19 @@ We train a `CatBoostRegressor` and look at errors well beyond a global score:
 
 To draw boxplots by category, you first undo the one-hot encoding with `pd.from_dummies`. Extreme errors cluster on a few profiles: sales that are not off-plan, cities with low demand, and Île-de-France.
 
+<img src="/assets/images/supervised-learning/error-boxplot-vefa.png" alt="Boxplot of CatBoost regression errors for off-plan and regular sales" />
+<small class="media-caption">CatBoost errors on the test set, split by off-plan flag. Regular sales (0) have errors up to several million euros; off-plan sales (1) stay much tighter. The y axis is in millions.</small>
+
 ### Evaluating a classification in depth
 
 For bargains, accuracy is useless because the classes are imbalanced. We work with precision, recall, F1 and the confusion matrix. With imbalanced classes, the course prefers the precision-recall curve to the ROC curve, and shows how to pick the decision threshold instead of keeping the default 0.5. The F-beta score leans towards precision (beta < 1) or recall (beta > 1).
 
 The choice depends on who uses the result. A buyer who receives a "bargain" alert mostly wants it to be true: precision. An agency prospecting for deals wants to miss none: recall.
 
-In the exercise, each prediction of a Random Forest is labelled as a true positive, false positive, true negative or false negative. Then we compare the distribution of each variable among the errors and across the whole test set. Here nothing stands out: false positives and false negatives look like the rest of the data. The next lead would be the errors where the model is very confident, for example false positives predicted above 90%.
+In the exercise, each prediction of a Random Forest is labelled as a true positive, false positive, true negative or false negative. Then we compare the distribution of each variable among the errors and across the whole test set. Here nothing stands out: false positives and false negatives look like the rest of the data.
+
+<img src="/assets/images/supervised-learning/false-negatives-latitude.png" alt="Latitude distribution of false negatives compared with the whole test set" />
+<small class="media-caption">Latitude of the false negatives (blue) against the whole test set (orange). The blue bars follow the same shape, so latitude does not explain the misses. The tall bar near 49 is Île-de-France.</small> The next lead would be the errors where the model is very confident, for example false positives predicted above 90%.
 
 ### Tuning hyperparameters
 
@@ -189,9 +245,32 @@ shap_values = explainer(X[features])
 shap.plots.scatter(shap_values[:, "surface_habitable"], color=shap_values)
 ```
 
-On Occitanie, with a Random Forest reduced to 6 variables, surface pushes the price up in an almost linear way, which matches common sense. The previous month's number of sales shows no clear pattern.
+On Occitanie, with a Random Forest reduced to 6 variables, the explainer's reference value (`explainer.expected_value`) is €127,597: the average prediction every SHAP contribution starts from.
 
-Two limits are worth keeping in mind. The model's mean error is about €11,000, so a SHAP contribution of that size may just be noise. And SHAP shows correlations, not causes.
+<img src="/assets/images/supervised-learning/shap-surface.png" alt="SHAP dependence plot for living surface, coloured by last month's average price per square metre" />
+<small class="media-caption">Each dot is a sale. Surface pushes the predicted price up in an almost straight line, which matches common sense. The colour (last month's price per m²) shows no separate groups.</small>
+
+<img src="/assets/images/supervised-learning/shap-transactions.png" alt="SHAP dependence plot for last month's number of sales" />
+<small class="media-caption">Same plot for last month's number of sales. Contributions stay between roughly -€50,000 and +€50,000 whatever the value, so this variable tells us little on its own.</small>
+
+Two limits are worth keeping in mind. The first is the size of the model's own errors:
+
+```python
+print(absolute_errors.describe())
+```
+
+```text
+count     50982.000000
+mean      10924.996767
+std       16886.158663
+min           0.000000
+25%        2682.100000
+50%        6333.200000
+75%       13237.383750
+max      774482.200000
+```
+
+The mean error is about €11,000, so a SHAP contribution of that size may just be noise. And SHAP shows correlations, not causes.
 
 ### Serving the model with BentoML
 
@@ -242,7 +321,17 @@ report.run(reference_data=transactions_covid,
            column_mapping=column_mapping)
 ```
 
-Between the Covid period and after, Evidently finds no significant drift on the classification target (Jensen-Shannon distance). Each variable is, however, slightly less correlated with the target than before (Cramér's V). That is a weak signal to watch: the relationship between the data and the market may be starting to shift. On price, the average drops slightly after Covid, with no clear overall drift. The course suggests repeating the analysis region by region.
+Between the Covid period and after, Evidently finds no drift on the classification target. The Jensen-Shannon drift score is 0.001.
+
+<img src="/assets/images/supervised-learning/evidently-target-drift-classification.jpg" alt="Evidently target drift report for the bargain target, no drift detected" />
+<small class="media-caption">Bargain target, Covid period (grey, reference) against post-Covid (red, current). Fewer sales after July 2021, but the share of bargains stays about the same.</small>
+
+Each variable is, however, slightly less correlated with the target than before (Cramér's V). That is a weak signal to watch: the relationship between the data and the market may be starting to shift.
+
+On price, the report runs the same check with a Wasserstein distance. The drift score is 0.096, again under the alert threshold.
+
+<img src="/assets/images/supervised-learning/evidently-target-drift-price.jpg" alt="Evidently target drift report for the price target over time" />
+<small class="media-caption">Weekly mean price after Covid (red line) against the Covid-period mean (green line) and its one standard deviation band. The red line sits slightly lower, but inside the band.</small> The course suggests repeating the analysis region by region.
 
 ### Tracking every model with MLflow
 
@@ -267,7 +356,22 @@ with mlflow.start_run(run_name="catboost_Nouvelle-Aquitaine_post_covid"):
     mlflow.sklearn.log_model(model, "catboost_classifier_post_covid")
 ```
 
-The final exercise takes place in Nouvelle-Aquitaine. With `mlflow.search_runs`, we fetch the best pre-Covid model (highest test F1), reload it and run it on 2020-2021 data: F1 of 0.52, precision of 0.65, recall of 0.43. Then we train a new CatBoost on that recent data, with three extra variables (longitude, latitude, off-plan flag). Both are compared in MLflow before deciding which one to deploy.
+The final exercise takes place in Nouvelle-Aquitaine. With `mlflow.search_runs`, we fetch the best pre-Covid model (highest test F1), reload it and run it on 2020-2021 data:
+
+```text
+   metrics.f1  metrics.precision  metrics.recall
+0    0.515822           0.650209        0.427471
+```
+
+Then we train a new CatBoost on that recent data, with three extra variables (longitude, latitude, off-plan flag), and read its run back from MLflow:
+
+| Metric | Train (mean) | Test (mean) | Test std |
+|---|---|---|---|
+| Precision | 0.819 | 0.436 | 0.102 |
+| Recall | 0.552 | 0.465 | 0.138 |
+| F1 | 0.660 | 0.442 | 0.103 |
+
+On paper the old model wins, 0.52 against 0.44 in F1. I would not conclude too fast, though. The old model was scored once on the whole 2020-2021 set, while the new one is the average of a 5-fold cross-validation with a large spread between folds. The new model also overfits clearly (0.66 in train against 0.44 in test). Having both runs side by side in MLflow is what makes this kind of comparison possible before deciding which one to deploy.
 
 The course ends on how to replace a model in production. In shadow mode, the new model predicts silently next to the old one and nobody sees its answers. In a canary release, it receives a small share of the traffic. In an A/B test, users are split into two groups and a statistical test decides.
 
