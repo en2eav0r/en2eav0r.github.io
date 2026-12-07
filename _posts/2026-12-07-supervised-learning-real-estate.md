@@ -6,9 +6,11 @@ categories: [Learning]
 tags: [machine-learning, supervised-learning, mlops, python, polars, catboost, xgboost, shap, bentoml, evidently, mlflow]
 ---
 
-I followed the OpenClassrooms course *Maîtrisez l'apprentissage supervisé* (Master supervised learning). The whole course is built around one project that runs from the first chapter to the last. Then I lost my notebooks. Instead of quietly redoing everything, I am writing down what the project does, step by step, with the code that matters. It works as my own reference, and it may help someone who is deciding whether to take the course.
+I followed the OpenClassrooms course *Maîtrisez l'apprentissage supervisé* (Master supervised learning) and worked through every chapter myself, exercises included. This post is my summary. I go through the project in the order the course builds it, explain each step in my own words and keep only the code that matters.
 
-The official repository is public: [OpenClassrooms-Student-Center/8431846_Maitriser_apprentissage_supervise](https://github.com/OpenClassrooms-Student-Center/8431846_Maitriser_apprentissage_supervise). The code and variable names are in French, so I keep them as they are below.
+The course follows a single project from the first chapter to the last, so it reads well as one story. It starts with a price estimate for French homes and ends with a model running behind an API, watched for drift.
+
+If you would rather practise than read, the course is on [OpenClassrooms](https://openclassrooms.com/fr/courses/8431846-maitrisez-l-apprentissage-supervise), and the exercises with their solutions are in the official repository: [OpenClassrooms-Student-Center/8431846_Maitriser_apprentissage_supervise](https://github.com/OpenClassrooms-Student-Center/8431846_Maitriser_apprentissage_supervise). The code and variable names are in French, so I keep them as they are below.
 
 ## The problem
 
@@ -244,7 +246,7 @@ Between the Covid period and after, Evidently finds no significant drift on the 
 
 ### Tracking every model with MLflow
 
-The last piece: never lose track of what you trained. I see the irony as I write this.
+The last piece is about memory. After a few weeks of experiments, nobody remembers which feature list or which data period produced which score.
 
 We run `mlflow ui` (port 5000) and create one experiment per region. Each training becomes a *run* that records:
 
@@ -275,6 +277,6 @@ Training the model takes a few lines. The real work is before and after: prepari
 
 The habit that stuck most is asking, for every variable, whether I would really have known it at prediction time. The `shift()` on last month's price comes from that. Right behind it comes the choice of cross-validation. With a plain `KFold`, I would never have seen the AUC fall to 0.49 on future data, and I would have believed I had a good model.
 
-And track your work from day one, with MLflow for the models and a real backup for everything else. I lost my notebooks, which is why this post exists.
+The last habit is tracking experiments from the first run. Comparing the pre-Covid model with the retrained one took a few lines with `mlflow.search_runs`. Without it, I would have been scrolling through old notebook outputs trying to remember which run was which.
 
-If you want to go through it yourself, the data can be downloaded from the repository README, and each chapter has its exercise and solution in `exercices/`.
+To work through it yourself, start with the [course](https://openclassrooms.com/fr/courses/8431846-maitrisez-l-apprentissage-supervise). The data is linked from the [repository](https://github.com/OpenClassrooms-Student-Center/8431846_Maitriser_apprentissage_supervise) README, and each chapter has its exercise and solution in `exercices/`. My advice: try each exercise before opening the solution.
