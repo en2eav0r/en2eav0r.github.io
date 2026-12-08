@@ -678,3 +678,12 @@ article .content .img-link:has(> img[src*='/images/intrusion-detection/']) + .me
 article header:has(.preview-img > img[src*='/images/intrusion-detection/']) .preview-img + .text-center {
   text-align: left !important;
 }
+
+article .content .img-link:has(> img[src*='/images/intrusion-detection/']) {
+  max-width: min(100%, 30rem);
+  margin-left: 0 !important;
+}
+
+article .content .img-link:has(> img[src*='/images/intrusion-detection/model-comparison.png']) {
+  max-width: min(100%, 40rem);
+}
