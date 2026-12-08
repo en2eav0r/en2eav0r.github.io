@@ -1,5 +1,5 @@
 ---
-title: "Catching Port Scans in NetFlow Data with Machine Learning"
+title: "Detecting Cyber Intrusions with Machine Learning: Port Scans in Real Network Traffic"
 description: "An intrusion detection project from A to Z on the SIMARGL2021 dataset: cleaning real network flows, training three classifiers, reading every output, and finding out what the models actually learned."
 date: 2026-12-08 00:00:00 +0000
 categories: [Projects]
