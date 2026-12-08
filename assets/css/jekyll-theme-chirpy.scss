@@ -654,3 +654,13 @@ article .content img:not(.avatar-img):not(.site-logo):not(.emoji)[src*='/images/
 article header .preview-img:has(> img[src*='/images/intrusion-detection/']) {
   max-width: min(100%, 30rem);
 }
+
+article .content img:not(.avatar-img):not(.site-logo):not(.emoji)[src*='/images/intrusion-detection/'] {
+  margin-right: auto;
+  margin-left: 0;
+}
+
+article header .preview-img:has(> img[src*='/images/intrusion-detection/']) {
+  margin-right: auto;
+  margin-left: 0;
+}
