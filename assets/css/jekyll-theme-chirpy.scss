@@ -137,7 +137,9 @@ article .content img.media-compact:not(.avatar-img):not(.site-logo):not(.emoji) 
   margin-left: 0;
 }
 
-article .content img[src*='/images/gophish/'] {
+article .content img[src*='/images/gophish/'],
+article .content img[src*='/images/intrusion-detection/'],
+article .content img[src*='/images/supervised-learning/'] {
   width: auto;
   max-width: 100%;
 }

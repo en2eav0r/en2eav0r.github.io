@@ -1,6 +1,6 @@
 ---
 title: "Detecting Cyber Intrusions with Machine Learning: Port Scans in Real Network Traffic"
-description: "An intrusion detection project from A to Z on the SIMARGL2021 dataset: cleaning real network flows, training three classifiers, reading every output, and finding out what the models actually learned."
+description: "An intrusion detection project from A to Z on the SIMARGL2021 dataset: cleaning real network flows, training three classifiers, reading every output, and testing them on an attack they had never seen."
 date: 2026-12-08 00:00:00 +0000
 categories: [Projects]
 tags: [intrusion-detection, machine-learning, netflow, python, scikit-learn, random-forest, nids, cybersecurity]
@@ -316,7 +316,68 @@ In this file, both scans target port 443, the probe labels them TLS, and `TCP_FL
 
 That explains everything above. The model separates scans from normal traffic very well, mostly because a one-packet "TLS" flow to port 443 with this exact TCP profile looks nothing like real browsing. It cannot separate NULL from XMAS because, at the NetFlow level, there is almost nothing left to separate. No algorithm will fix that. The information is not in the data.
 
-It also sets the limit of the whole project. The model recognises these scans, from this machine, on this network, as seen by this probe. A NULL scan on port 22 from another host might look completely different. The weight of `L4_SRC_PORT` worries me a little too: it could be a habit of the scanning tool rather than a real sign of a scan.
+It also sets the limit of the whole project. The model recognises these scans, from this machine, on this network, as seen by this probe. A NULL scan on port 22 from another host might look completely different. The weight of `L4_SRC_PORT` bothered me too. It could be a habit of the scanning tool rather than a real sign of a scan. So I tested it.
+
+## Going further 4: does it catch a scan it has never seen?
+
+Everything so far tests the model on attacks it already knows. Train and test sets are random slices of the same morning, so the test scans come from the same runs as the training scans. A real IDS meets attacks it was never trained on.
+
+The file makes an honest test possible, because the two attacks did not happen at the same time on 28 May 2021 (UTC):
+
+| Traffic | When |
+|---|---|
+| XMAS Scan | 05:00 to 07:00 |
+| NULL Scan | 08:00 to 10:00 |
+| Normal flow | 04:00 to 11:00, all along |
+
+This is also a nice proof that dropping the timestamps in step 2 was right: with the clock, the model could have told the two scans apart without learning anything about scans.
+
+I cut the file at 07:30 and asked a simpler question, "attack or normal?". Test A trains on the early part, which only has XMAS scans, and tests on the late part, which only has NULL scans. Test B does the opposite. Either way, the attack in the test set is one the model has never seen. Constant columns and the preprocessing are computed on the training period only.
+
+```python
+df["time"] = pd.to_datetime(df["FLOW_START_SEC"], unit="s")
+cut = pd.Timestamp("2021-05-28 07:30:00")
+period_early = df[df["time"] < cut]    # normal + XMAS
+period_late = df[df["time"] >= cut]    # normal + NULL
+
+y_train = (train_df["LABEL"] != "Normal flow").astype(int)   # 1 = any attack
+```
+
+```text
+4 h - 7 h 30 (430741, 37) {'Normal flow': 423668, 'XMAS Scan': 7073}
+7 h 30 - 11 h (786727, 37) {'Normal flow': 778409, 'NULL Scan': 8318}
+```
+
+This time I used the whole file, not a sample.
+
+| Test | Model | Attacks caught | False alarms |
+|---|---|---|---|
+| A: learned XMAS, tested on NULL | Random Forest | 6,643 of 8,318 (79.9%) | 4 |
+| | Decision Tree | 8,206 of 8,318 (98.7%) | 9 |
+| | Naive Bayes | 8,274 of 8,318 (99.5%) | 1,247 |
+| B: learned NULL, tested on XMAS | Random Forest | 7,042 of 7,073 (99.6%) | 127 |
+| | Decision Tree | 7,042 of 7,073 (99.6%) | 133 |
+| | Naive Bayes | 7,073 of 7,073 (100%) | 1,955 |
+
+Test B goes well. Test A is strange. The best model of the project misses one NULL scan in five, although we just saw that NULL and XMAS scans look the same in NetFlow. Only one column really differs between them: the source port.
+
+<img src="/assets/images/intrusion-detection/scanner-source-ports.png" alt="Histogram of scanner source ports during the XMAS and NULL periods" />
+<small class="media-caption">Source ports picked by the scanning tool. They come in tight clusters, probably one per run of the tool. During the XMAS period it never went above 51,712. During the NULL period, 29% of flows used a higher port.</small>
+
+When a machine opens a connection, its own port is picked more or less at random. It says nothing about whether the connection is an attack. But in the training period, every scan happened to use a source port below 51,712, so the forest learned something like "a scan has a source port under 51,712". True in its data, and meaningless. When the tool moved to higher ports, the forest stopped seeing the scans.
+
+The proof is simple: drop `L4_SRC_PORT` and run both tests again.
+
+| Test | Random Forest with source port | Random Forest without source port |
+|---|---|---|
+| A: learned XMAS, tested on NULL | 6,643 of 8,318 (79.9%), 4 false alarms | 8,216 of 8,318 (98.8%), 4 false alarms |
+| B: learned NULL, tested on XMAS | 7,042 of 7,073 (99.6%), 127 false alarms | 7,043 of 7,073 (99.6%), 126 false alarms |
+
+Without the source port, the forest catches 98.8% of a scan type it has never seen, still with only 4 false alarms on 778,409 normal flows. Removing a column made the model better. That only shows up when you test on something new: in the random split of the earlier steps, the shortcut worked perfectly, because train and test scans came from the same runs of the tool.
+
+Two more things show up in this table. Naive Bayes catches nearly everything, at the price of 1,247 to 1,955 false alarms, which confirms it is not usable. And test B has more false alarms than test A, around 130 instead of 4. The model is tested on early morning traffic it never saw, and some of those normal flows look unusual to it. Normal traffic changes over a day too.
+
+I want to be honest about the limit of this test. Generalising from XMAS to NULL is the easy case, since both leave the same trace in NetFlow. It does not tell whether the model would catch a SYN scan or a denial of service. That needs another file of the dataset.
 
 ## What I take from it
 
@@ -324,9 +385,11 @@ The project as planned is short. The interesting part came after, when I stopped
 
 On imbalanced security data, accuracy says nothing. A detector that sees no attack at all scores 98.75%. Macro F1 and the confusion matrix are what show the real behaviour.
 
-A good score is not a working detector either. Before I believe a model, I want to know what it relies on. Here, dropping the IP addresses and timestamps was obvious. Seeing the model lean on the TLS label and the source port, and seeing that the two attacks are identical in NetFlow, took actually looking.
+A good score is not a working detector either. Before I believe a model, I want to know what it relies on. Here, dropping the IP addresses and timestamps was obvious. The source port was not. It looked like a harmless network field, it sat at the top of the importance chart, and the random test split gave no sign of trouble. Only a test on an attack the model had never seen exposed it, and dropping it took the detection of that unseen attack from 80% to 99%.
 
-If I take this further, three things are on my list. Test the model on the other files of the dataset, with attacks it has never seen, to measure how far it really generalises. Merge NULL and XMAS into one "scan" class, which is the question that matters for an analyst anyway. And retrain without `L4_SRC_PORT` to see how much of the score was a shortcut.
+So my rule from now on: a random split tells you whether the model learned the training data, and a split by time or by attack tells you whether it learned the attack. For a security tool, only the second one matters.
+
+If I take this further, I would test the model on the other files of the dataset, which hold SYN scans and denial of service attacks, to see whether it catches attacks that really look different. And I would merge NULL and XMAS into one "scan" class, since that is the question an analyst actually asks.
 
 The dataset is free on [Kaggle](https://www.kaggle.com/datasets/h2020simargl/simargl2021-network-intrusion-detection-dataset). If you want a guided version of the basic project, the original is on [Educative](https://www.educative.io/courses/fundamentals-of-machine-learning-a-pythonic-introduction/qZGmn7AR3nD/project).
 
