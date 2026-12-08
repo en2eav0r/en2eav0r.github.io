@@ -144,6 +144,24 @@ article .content img[src*='/images/supervised-learning/'] {
   max-width: 100%;
 }
 
+/* Chart covers stay at their natural size, uncropped. */
+article header .preview-img:has(> img[src*='/images/intrusion-detection/']),
+article header .preview-img:has(> img[src*='/images/supervised-learning/']) {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+article header .preview-img img[src*='/images/intrusion-detection/'],
+article header .preview-img img[src*='/images/supervised-learning/'] {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
 article .content img:not(.avatar-img):not(.site-logo):not(.emoji)[src*='/images/campus-awards/'] {
   width: auto;
   max-width: min(100%, 34rem);
