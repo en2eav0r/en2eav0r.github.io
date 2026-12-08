@@ -687,3 +687,9 @@ article .content .img-link:has(> img[src*='/images/intrusion-detection/']) {
 article .content .img-link:has(> img[src*='/images/intrusion-detection/model-comparison.png']) {
   max-width: min(100%, 40rem);
 }
+
+article .content .img-link:has(> img[src*='/images/intrusion-detection/']),
+article header .preview-img:has(> img[src*='/images/intrusion-detection/']) {
+  left: 0 !important;
+  transform: none !important;
+}
