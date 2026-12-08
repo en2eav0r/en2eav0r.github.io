@@ -664,3 +664,17 @@ article header .preview-img:has(> img[src*='/images/intrusion-detection/']) {
   margin-right: auto;
   margin-left: 0;
 }
+
+article .content .img-link:has(> img[src*='/images/intrusion-detection/']) {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-right: auto;
+  margin-left: 0;
+}
+
+article .content img[src*='/images/intrusion-detection/'] + .media-caption,
+article .content .img-link:has(> img[src*='/images/intrusion-detection/']) + .media-caption,
+article header:has(.preview-img > img[src*='/images/intrusion-detection/']) .preview-img + .text-center {
+  text-align: left !important;
+}
